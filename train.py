@@ -9,26 +9,31 @@ from diffusers.training_utils import EMAModel
 from tqdm.auto import tqdm
 
 from dataset import (
-    ACTION_DIM,
     ACTION_HORIZON,
-    OBS_DIM,
     OBS_HORIZON,
     PRED_HORIZON,
+    PushTImageDataset,
     PushTStateDataset,
     download_dataset,
 )
-from model import ConditionalUnet1D
+from policy import build_nets, obs_cond
 
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--obs", choices=["state", "image"], default="state")
     parser.add_argument("--epochs", type=int, default=100)
-    parser.add_argument("--out", default="pusht_state.ckpt")
+    parser.add_argument("--out", default=None)
     args = parser.parse_args()
+    out = args.out or f"pusht_{args.obs}.ckpt"
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    dataset = PushTStateDataset(
+    if args.obs == "image":
+        dataset_cls, batch_size, num_workers = PushTImageDataset, 64, 4
+    else:
+        dataset_cls, batch_size, num_workers = PushTStateDataset, 256, 1
+    dataset = dataset_cls(
         dataset_path=download_dataset(),
         pred_horizon=PRED_HORIZON,
         obs_horizon=OBS_HORIZON,
@@ -36,17 +41,14 @@ def main():
     )
     dataloader = torch.utils.data.DataLoader(
         dataset,
-        batch_size=256,
-        num_workers=1,
+        batch_size=batch_size,
+        num_workers=num_workers,
         shuffle=True,
         pin_memory=True,
         persistent_workers=True,
     )
 
-    noise_pred_net = ConditionalUnet1D(
-        input_dim=ACTION_DIM,
-        global_cond_dim=OBS_DIM * OBS_HORIZON,
-    ).to(device)
+    nets = build_nets(args.obs).to(device)
 
     noise_scheduler = DDPMScheduler(
         num_train_timesteps=100,
@@ -59,10 +61,10 @@ def main():
     )
 
     # the EMA weights are the ones used for inference
-    ema = EMAModel(parameters=noise_pred_net.parameters(), power=0.75)
+    ema = EMAModel(parameters=nets.parameters(), power=0.75)
 
     optimizer = torch.optim.AdamW(
-        params=noise_pred_net.parameters(), lr=1e-4, weight_decay=1e-6
+        params=nets.parameters(), lr=1e-4, weight_decay=1e-6
     )
 
     # cosine LR schedule with linear warmup, stepped every batch
@@ -79,13 +81,12 @@ def main():
             with tqdm(dataloader, desc="Batch", leave=False) as tepoch:
                 for nbatch in tepoch:
                     # data is already normalized in the dataset
-                    nobs = nbatch["obs"].to(device)
-                    naction = nbatch["action"].to(device)
-                    B = nobs.shape[0]
+                    naction = nbatch.pop("action").to(device)
+                    nobs = {k: v.to(device) for k, v in nbatch.items()}
+                    B = naction.shape[0]
 
-                    # observation as FiLM conditioning
-                    # (B, obs_horizon * obs_dim)
-                    obs_cond = nobs[:, :OBS_HORIZON, :].flatten(start_dim=1)
+                    # the image encoder, if any, is trained end to end
+                    cond = obs_cond(nets, args.obs, nobs)
 
                     # sample noise to add to actions
                     noise = torch.randn(naction.shape, device=device)
@@ -104,8 +105,8 @@ def main():
                     )
 
                     # predict the noise residual
-                    noise_pred = noise_pred_net(
-                        noisy_actions, timesteps, global_cond=obs_cond
+                    noise_pred = nets["noise_pred_net"](
+                        noisy_actions, timesteps, global_cond=cond
                     )
 
                     loss = nn.functional.mse_loss(noise_pred, noise)
@@ -115,15 +116,15 @@ def main():
                     optimizer.zero_grad()
                     lr_scheduler.step()
 
-                    ema.step(noise_pred_net.parameters())
+                    ema.step(nets.parameters())
 
                     loss_cpu = loss.item()
                     epoch_loss.append(loss_cpu)
                     tepoch.set_postfix(loss=loss_cpu)
             tglobal.set_postfix(loss=np.mean(epoch_loss))
 
-    ema.copy_to(noise_pred_net.parameters())
-    torch.save(noise_pred_net.state_dict(), args.out)
+    ema.copy_to(nets.parameters())
+    torch.save(nets.state_dict(), out)
 
 
 if __name__ == "__main__":

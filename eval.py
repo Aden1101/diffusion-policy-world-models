@@ -12,24 +12,44 @@ from tqdm.auto import tqdm
 from dataset import (
     ACTION_DIM,
     ACTION_HORIZON,
-    OBS_DIM,
     OBS_HORIZON,
     PRED_HORIZON,
-    PushTStateDataset,
     download_dataset,
+    load_stats,
     normalize_data,
     unnormalize_data,
 )
-from model import ConditionalUnet1D
-from pusht_env import PushTEnv
+from policy import build_nets, load_weights, obs_cond
+from pusht_env import PushTEnv, PushTImageEnv
 
-# checkpoint released by the authors, trained for 100 epochs
-PRETRAINED_PATH = "pusht_state_100ep.ckpt"
-PRETRAINED_GDRIVE_ID = "1mHDr_DEZSdiGo9yecL50BBQYzR8Fjhl_&confirm=t"
+# checkpoints released by the authors, trained for 100 epochs
+PRETRAINED = {
+    "state": ("pusht_state_100ep.ckpt", "1mHDr_DEZSdiGo9yecL50BBQYzR8Fjhl_&confirm=t"),
+    "image": ("pusht_vision_100ep.ckpt", "1XKpfNSlwYMGaF5CncoFaLKCDTWoLAHf1&confirm=t"),
+}
+
+
+def normalize_obs(obs_deque, obs_type, stats, device):
+    # stack the last obs_horizon observations and add a batch dimension
+    if obs_type == "image":
+        # images are already in [0,1]
+        image = np.stack([x["image"] for x in obs_deque])
+        agent_pos = np.stack([x["agent_pos"] for x in obs_deque])
+        nobs = {
+            "image": image,
+            "agent_pos": normalize_data(agent_pos, stats=stats["agent_pos"]),
+        }
+    else:
+        nobs = {"obs": normalize_data(np.stack(obs_deque), stats=stats["obs"])}
+    return {
+        k: torch.from_numpy(v).to(device, dtype=torch.float32).unsqueeze(0)
+        for k, v in nobs.items()
+    }
 
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--obs", choices=["state", "image"], default="state")
     parser.add_argument("--ckpt", default=None)
     # seeds 0-200 are used for the demonstration dataset
     parser.add_argument("--seed", type=int, default=100000)
@@ -41,24 +61,15 @@ def main():
 
     ckpt_path = args.ckpt
     if ckpt_path is None:
-        ckpt_path = PRETRAINED_PATH
+        ckpt_path, gdrive_id = PRETRAINED[args.obs]
         if not os.path.isfile(ckpt_path):
-            gdown.download(id=PRETRAINED_GDRIVE_ID, output=ckpt_path, quiet=False)
+            gdown.download(id=gdrive_id, output=ckpt_path, quiet=False)
 
-    # the dataset is only needed here for its normalization statistics
-    stats = PushTStateDataset(
-        dataset_path=download_dataset(),
-        pred_horizon=PRED_HORIZON,
-        obs_horizon=OBS_HORIZON,
-        action_horizon=ACTION_HORIZON,
-    ).stats
+    stats = load_stats(download_dataset())
 
-    noise_pred_net = ConditionalUnet1D(
-        input_dim=ACTION_DIM,
-        global_cond_dim=OBS_DIM * OBS_HORIZON,
-    ).to(device)
-    noise_pred_net.load_state_dict(torch.load(ckpt_path, map_location=device))
-    noise_pred_net.eval()
+    nets = build_nets(args.obs).to(device)
+    load_weights(nets, ckpt_path, device)
+    nets.eval()
 
     num_diffusion_iters = 100
     noise_scheduler = DDPMScheduler(
@@ -68,7 +79,7 @@ def main():
         prediction_type="epsilon",
     )
 
-    env = PushTEnv()
+    env = PushTImageEnv() if args.obs == "image" else PushTEnv()
     env.seed(args.seed)
     obs, info = env.reset()
 
@@ -79,16 +90,13 @@ def main():
     done = False
     step_idx = 0
 
-    with tqdm(total=args.max_steps, desc="Eval PushTStateEnv") as pbar:
+    with tqdm(total=args.max_steps, desc="Eval") as pbar:
         while not done:
             B = 1
-            obs_seq = np.stack(obs_deque)
-            nobs = normalize_data(obs_seq, stats=stats["obs"])
-            nobs = torch.from_numpy(nobs).to(device, dtype=torch.float32)
+            nobs = normalize_obs(obs_deque, args.obs, stats, device)
 
             with torch.no_grad():
-                # (B, obs_horizon * obs_dim)
-                obs_cond = nobs.unsqueeze(0).flatten(start_dim=1)
+                cond = obs_cond(nets, args.obs, nobs)
 
                 # initialize action from Gaussian noise
                 naction = torch.randn((B, PRED_HORIZON, ACTION_DIM), device=device)
@@ -96,8 +104,8 @@ def main():
                 noise_scheduler.set_timesteps(num_diffusion_iters)
 
                 for k in noise_scheduler.timesteps:
-                    noise_pred = noise_pred_net(
-                        sample=naction, timestep=k, global_cond=obs_cond
+                    noise_pred = nets["noise_pred_net"](
+                        sample=naction, timestep=k, global_cond=cond
                     )
 
                     # inverse diffusion step (remove noise)

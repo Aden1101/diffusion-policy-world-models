@@ -1,4 +1,4 @@
-# Adapted from the Diffusion Policy Colab notebook (Chi et al., RSS 2023).
+# Adapted from the Diffusion Policy Colab notebooks (Chi et al., RSS 2023).
 # https://github.com/real-stanford/diffusion_policy (MIT License, see LICENSE)
 import os
 
@@ -17,9 +17,11 @@ PRED_HORIZON = 16
 OBS_HORIZON = 2
 ACTION_HORIZON = 8
 
-# obs: [agent_x, agent_y, block_x, block_y, block_angle]
+# state obs: [agent_x, agent_y, block_x, block_y, block_angle]
+# image obs: a (3, 96, 96) image and [agent_x, agent_y]
 # action: [target_agent_x, target_agent_y]
 OBS_DIM = 5
+AGENT_POS_DIM = 2
 ACTION_DIM = 2
 
 
@@ -27,6 +29,17 @@ def download_dataset(path=DATASET_PATH):
     if not os.path.isfile(path):
         gdown.download(id=DATASET_GDRIVE_ID, output=path, quiet=False)
     return path
+
+
+def load_stats(path=DATASET_PATH):
+    # same statistics as the dataset classes below, without loading the images
+    root = zarr.open(path, 'r')
+    state = root['data']['state'][:]
+    return {
+        'obs': get_data_stats(state),
+        'agent_pos': get_data_stats(state[:,:2]),
+        'action': get_data_stats(root['data']['action'][:])
+    }
 
 
 def create_sample_indices(
@@ -159,4 +172,76 @@ class PushTStateDataset(torch.utils.data.Dataset):
 
         # discard unused observations
         nsample['obs'] = nsample['obs'][:self.obs_horizon,:]
+        return nsample
+
+
+class PushTImageDataset(torch.utils.data.Dataset):
+    def __init__(self,
+                 dataset_path: str,
+                 pred_horizon: int,
+                 obs_horizon: int,
+                 action_horizon: int):
+
+        # read from zarr dataset
+        dataset_root = zarr.open(dataset_path, 'r')
+
+        # float32, [0,1], (N,96,96,3)
+        train_image_data = dataset_root['data']['img'][:]
+        train_image_data = np.moveaxis(train_image_data, -1,1)
+        # (N,3,96,96)
+
+        # (N, D)
+        train_data = {
+            # first two dims of state vector are agent (i.e. gripper) locations
+            'agent_pos': dataset_root['data']['state'][:,:2],
+            'action': dataset_root['data']['action'][:]
+        }
+        episode_ends = dataset_root['meta']['episode_ends'][:]
+
+        # compute start and end of each state-action sequence
+        # also handles padding
+        indices = create_sample_indices(
+            episode_ends=episode_ends,
+            sequence_length=pred_horizon,
+            pad_before=obs_horizon-1,
+            pad_after=action_horizon-1)
+
+        # compute statistics and normalized data to [-1,1]
+        stats = dict()
+        normalized_train_data = dict()
+        for key, data in train_data.items():
+            stats[key] = get_data_stats(data)
+            normalized_train_data[key] = normalize_data(data, stats[key])
+
+        # images are already normalized
+        normalized_train_data['image'] = train_image_data
+
+        self.indices = indices
+        self.stats = stats
+        self.normalized_train_data = normalized_train_data
+        self.pred_horizon = pred_horizon
+        self.action_horizon = action_horizon
+        self.obs_horizon = obs_horizon
+
+    def __len__(self):
+        return len(self.indices)
+
+    def __getitem__(self, idx):
+        # get the start/end indices for this datapoint
+        buffer_start_idx, buffer_end_idx, \
+            sample_start_idx, sample_end_idx = self.indices[idx]
+
+        # get nomralized data using these indices
+        nsample = sample_sequence(
+            train_data=self.normalized_train_data,
+            sequence_length=self.pred_horizon,
+            buffer_start_idx=buffer_start_idx,
+            buffer_end_idx=buffer_end_idx,
+            sample_start_idx=sample_start_idx,
+            sample_end_idx=sample_end_idx
+        )
+
+        # discard unused observations
+        nsample['image'] = nsample['image'][:self.obs_horizon,:]
+        nsample['agent_pos'] = nsample['agent_pos'][:self.obs_horizon,:]
         return nsample

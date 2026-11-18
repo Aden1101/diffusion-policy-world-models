@@ -1,4 +1,4 @@
-# Adapted from the Diffusion Policy Colab notebook (Chi et al., RSS 2023).
+# Adapted from the Diffusion Policy Colab notebooks (Chi et al., RSS 2023).
 # https://github.com/real-stanford/diffusion_policy (MIT License, see LICENSE)
 import math
 from typing import Union
