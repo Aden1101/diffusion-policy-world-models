@@ -1,0 +1,15 @@
+torch
+numpy
+diffusers
+zarr<3
+numcodecs<0.16
+gym==0.26.2
+pymunk<7
+pygame
+shapely
+opencv-python
+scikit-image
+gdown
+imageio
+imageio-ffmpeg
+tqdm
