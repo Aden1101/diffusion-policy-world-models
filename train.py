@@ -1,4 +1,5 @@
 import argparse
+import sys
 
 import numpy as np
 import torch
@@ -16,7 +17,7 @@ from dataset import (
     PushTStateDataset,
     download_dataset,
 )
-from policy import build_nets, obs_cond
+from policy import build_nets, get_device, obs_cond
 
 
 def main():
@@ -24,15 +25,23 @@ def main():
     parser.add_argument("--obs", choices=["state", "image"], default="state")
     parser.add_argument("--epochs", type=int, default=100)
     parser.add_argument("--out", default=None)
+    # on macOS each worker gets its own copy of the dataset (2.8 GB of images),
+    # so the data is loaded in the main process there by default
+    parser.add_argument("--workers", type=int, default=None)
     args = parser.parse_args()
     out = args.out or f"pusht_{args.obs}.ckpt"
 
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = get_device()
+    print(f"device: {device}")
 
     if args.obs == "image":
         dataset_cls, batch_size, num_workers = PushTImageDataset, 64, 4
     else:
         dataset_cls, batch_size, num_workers = PushTStateDataset, 256, 1
+    if sys.platform == "darwin":
+        num_workers = 0
+    if args.workers is not None:
+        num_workers = args.workers
     dataset = dataset_cls(
         dataset_path=download_dataset(),
         pred_horizon=PRED_HORIZON,
@@ -44,8 +53,9 @@ def main():
         batch_size=batch_size,
         num_workers=num_workers,
         shuffle=True,
-        pin_memory=True,
-        persistent_workers=True,
+        # pinned memory only speeds up copies to a CUDA GPU
+        pin_memory=device.type == "cuda",
+        persistent_workers=num_workers > 0,
     )
 
     nets = build_nets(args.obs).to(device)

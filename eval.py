@@ -19,7 +19,7 @@ from dataset import (
     normalize_data,
     unnormalize_data,
 )
-from policy import build_nets, load_weights, obs_cond
+from policy import build_nets, get_device, load_weights, obs_cond
 from pusht_env import PushTEnv, PushTImageEnv
 
 # checkpoints released by the authors, trained for 100 epochs
@@ -57,7 +57,8 @@ def main():
     parser.add_argument("--video", default="vis.mp4")
     args = parser.parse_args()
 
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = get_device()
+    print(f"device: {device}")
 
     ckpt_path = args.ckpt
     if ckpt_path is None:

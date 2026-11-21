@@ -6,6 +6,15 @@ from model import ConditionalUnet1D
 from vision import VISION_FEATURE_DIM, get_resnet, replace_bn_with_gn
 
 
+def get_device():
+    # nvidia GPU, then mac GPU, then cpu
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    if torch.backends.mps.is_available():
+        return torch.device("mps")
+    return torch.device("cpu")
+
+
 def build_nets(obs_type):
     nets = nn.ModuleDict()
     if obs_type == "image":
