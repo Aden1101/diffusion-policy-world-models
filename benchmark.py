@@ -92,105 +92,116 @@ def main():
     num_diffusion_iters = 100
     num_inference_steps = args.num_inference_steps
     action_horizon = args.action_horizon
-    metrics = [] # metrics for each episode
-    for episode in range(args.num_episodes):
-        seed = args.start_seed + episode
-        torch.manual_seed(seed)
-        np.random.seed(seed)
+    torch.manual_seed(args.start_seed)
+    np.random.seed(args.start_seed)
 
-        if args.sampler == "DDPM":
-            noise_scheduler = DDPMScheduler(
-                num_train_timesteps=num_diffusion_iters,
-                beta_schedule="squaredcos_cap_v2",
-                clip_sample=True,
-                prediction_type="epsilon",
-            )
-        elif args.sampler == "DDIM":
-            noise_scheduler = DDIMScheduler(
-                num_train_timesteps=num_diffusion_iters,
-                beta_schedule="squaredcos_cap_v2",
-                clip_sample=True,
-                prediction_type="epsilon",  
-            )
+    if args.sampler == "DDPM":
+        noise_scheduler = DDPMScheduler(
+            num_train_timesteps=num_diffusion_iters,
+            beta_schedule="squaredcos_cap_v2",
+            clip_sample=True,
+            prediction_type="epsilon",
+        )
+    elif args.sampler == "DDIM":
+        noise_scheduler = DDIMScheduler(
+            num_train_timesteps=num_diffusion_iters,
+            beta_schedule="squaredcos_cap_v2",
+            clip_sample=True,
+            prediction_type="epsilon",
+        )
+    noise_scheduler.set_timesteps(num_inference_steps)
 
+    def predict_actions(obs_deques):
+        # one denoising for a batch of environments
+        # returns the actions to execute, (B, action_horizon, action_dim), in env units
+        nobs_list = [normalize_obs(d, args.obs, stats, device) for d in obs_deques]
+        nobs = {k: torch.cat([n[k] for n in nobs_list]) for k in nobs_list[0]}
+        B = len(obs_deques)
+        with torch.no_grad():
+            cond = obs_cond(nets, args.obs, nobs)
 
+            # initialize action from Gaussian noise
+            naction = torch.randn((B, PRED_HORIZON, ACTION_DIM), device=device)
 
+            for k in noise_scheduler.timesteps:
+                noise_pred = nets["noise_pred_net"](
+                    sample=naction, timestep=k, global_cond=cond
+                )
+
+                # inverse diffusion step (remove noise)
+                naction = noise_scheduler.step(
+                    model_output=noise_pred, timestep=k, sample=naction
+                ).prev_sample
+
+        # (B, pred_horizon, action_dim)
+        naction = naction.detach().to("cpu").numpy()
+        action_pred = unnormalize_data(naction, stats=stats["action"])
+
+        # only take action_horizon number of actions
+        start = OBS_HORIZON - 1
+        end = start + action_horizon
+        return action_pred[:, start:end, :]
+
+    # all episodes run at the same time, one environment per seed
+    n = args.num_episodes
+    seeds = [args.start_seed + episode for episode in range(n)]
+    envs, obs_deques = [], []
+    for seed in seeds:
         env = PushTImageEnv() if args.obs == "image" else PushTEnv()
         env.seed(seed)
         obs, info = env.reset()
-
+        envs.append(env)
         # keep a queue of the last obs_horizon observations
-        obs_deque = collections.deque([obs] * OBS_HORIZON, maxlen=OBS_HORIZON)
-        if episode == args.num_episodes-1 :
-            imgs = [env.render(mode="rgb_array")]
-        else :
-            imgs = None
-        rewards = list()
-        done = False
-        success = False # whether the episode is really successful
-        step_idx = 0
-        latencies = [] # latencies of each step
+        obs_deques.append(collections.deque([obs] * OBS_HORIZON, maxlen=OBS_HORIZON))
+    rewards = [[] for _ in range(n)]
+    done = [False] * n
+    success = [False] * n  # whether the episode is really successful
+    step_idx = [0] * n
+    imgs = [envs[-1].render(mode="rgb_array")]  # video of the last episode
 
-        with tqdm(total=args.max_steps, desc="Eval") as pbar:
-            while not done and not success:
-                B = 1
-                nobs = normalize_obs(obs_deque, args.obs, stats, device)
+    with tqdm(total=args.max_steps, desc="Eval") as pbar:
+        while not all(done[i] or success[i] for i in range(n)):
+            active = [i for i in range(n) if not (done[i] or success[i])]
+            actions = predict_actions([obs_deques[i] for i in active])
 
-                with torch.no_grad():
-                    sync(device)
-                    t0 = time.perf_counter()
-                    cond = obs_cond(nets, args.obs, nobs)
+            # execute action_horizon number of steps without replanning
+            for j, i in enumerate(active):
+                for action in actions[j]:
+                    obs, reward, success[i], _, info = envs[i].step(action)
+                    obs_deques[i].append(obs)
+                    rewards[i].append(reward)
+                    if i == n - 1:
+                        imgs.append(envs[i].render(mode="rgb_array"))
 
-                    # initialize action from Gaussian noise
-                    naction = torch.randn((B, PRED_HORIZON, ACTION_DIM), device=device)
-
-                    noise_scheduler.set_timesteps(num_inference_steps)
-
-                    for k in noise_scheduler.timesteps:
-                        noise_pred = nets["noise_pred_net"](
-                            sample=naction, timestep=k, global_cond=cond
-                        )
-
-                        # inverse diffusion step (remove noise)
-                        naction = noise_scheduler.step(
-                            model_output=noise_pred, timestep=k, sample=naction
-                        ).prev_sample
-
-                # (pred_horizon, action_dim)
-                naction = naction.detach().to("cpu").numpy()[0]
-                action_pred = unnormalize_data(naction, stats=stats["action"])
-
-                # only take action_horizon number of actions
-                start = OBS_HORIZON - 1
-                end = start + action_horizon
-                action = action_pred[start:end, :]
-
-                sync(device)
-                latencies.append(time.perf_counter() - t0)
-                latency_ms = 1000*np.mean(latencies)
-
-                # execute action_horizon number of steps without replanning
-                for i in range(len(action)):
-                    obs, reward, success, _, info = env.step(action[i])
-                    obs_deque.append(obs)
-                    rewards.append(reward)
-                    if imgs is not None:
-                        imgs.append(env.render(mode="rgb_array"))
-
-                    step_idx += 1
-                    pbar.update(1)
-                    pbar.set_postfix(reward=reward)
-                    if step_idx > args.max_steps:
-                        done = True
-                    if done or success:
+                    step_idx[i] += 1
+                    if step_idx[i] > args.max_steps:
+                        done[i] = True
+                    if done[i] or success[i]:
                         break
 
+            pbar.update(min(action_horizon, pbar.total - pbar.n))
+            pbar.set_postfix(active=len(active))
+
+    imageio.mimsave(os.path.join(output_path, "video.mp4"), imgs, fps=10)
+
+    # latency of one decision for a single robot (batch of 1),
+    # the first 2 runs are a warm-up and are not counted
+    latencies = []
+    for run in range(12):
+        sync(device)
+        t0 = time.perf_counter()
+        predict_actions([obs_deques[0]])
+        sync(device)
+        if run >= 2:
+            latencies.append(time.perf_counter() - t0)
+    latency_ms = 1000 * np.mean(latencies)
+
+    metrics = []  # metrics for each episode
+    for i, seed in enumerate(seeds):
         # maximum target coverage reached during the episode
-        print("Score: ", max(rewards))
-        if imgs is not None:
-            imageio.mimsave(os.path.join(output_path, "video.mp4"), imgs, fps=10)
-        metrics.append({"seed": seed, "success": success, "episode_length": step_idx, "latency_ms": latency_ms, "score": max(rewards), "action_horizon": action_horizon, "num_inference_steps": num_inference_steps, "sampler": args.sampler, "obs": args.obs, "ckpt": ckpt_path})
-    
+        print(f"seed {seed} score: {max(rewards[i])}")
+        metrics.append({"seed": seed, "success": success[i], "episode_length": step_idx[i], "latency_ms": latency_ms, "score": max(rewards[i]), "action_horizon": action_horizon, "num_inference_steps": num_inference_steps, "sampler": args.sampler, "obs": args.obs, "ckpt": ckpt_path})
+
     with open(os.path.join(output_path, "metrics.csv"), "w", newline="") as f:
             writer = csv.DictWriter(f, fieldnames=metrics[0].keys())
             writer.writeheader()
