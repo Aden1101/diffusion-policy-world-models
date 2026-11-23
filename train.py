@@ -25,10 +25,13 @@ def main():
     parser.add_argument("--obs", choices=["state", "image"], default="state")
     parser.add_argument("--epochs", type=int, default=100)
     parser.add_argument("--out", default=None)
+    parser.add_argument("--seed", type=int, default=0)
     # on macOS each worker gets its own copy of the dataset (2.8 GB of images),
     # so the data is loaded in the main process there by default
     parser.add_argument("--workers", type=int, default=None)
     args = parser.parse_args()
+    torch.manual_seed(args.seed)
+    np.random.seed(args.seed)
     out = args.out or f"pusht_{args.obs}.ckpt"
 
     device = get_device()
