@@ -8,7 +8,16 @@ python train.py --obs state --epochs 100
 python eval.py --obs state --ckpt pusht_state.ckpt
 ```
 
-Use `--obs image` for the image-based policy. Without `--ckpt`, `eval.py` downloads the authors' 100-epoch checkpoint. It runs one episode, prints the maximum target coverage and writes `vis.mp4`.
+Use `--obs image` for the image-based policy.
+
+### Flow matching
+
+`--method fm` trains the same U-Net as a flow-matching velocity field instead of a noise predictor (linear path from noise to action, see `flow_matching.py`). It saves `pusht_<obs>_fm.ckpt`. In the benchmark, `--sampler FM` integrates it with explicit Euler, and `--num-inference-steps` is then the number of Euler steps:
+
+```
+python train.py --obs state --method fm --epochs 100
+python benchmark.py --obs state --sampler FM --ckpt pusht_state_fm.ckpt --num-inference-steps 10
+``` Without `--ckpt`, `eval.py` downloads the authors' 100-epoch checkpoint. It runs one episode, prints the maximum target coverage and writes `vis.mp4`.
 
 ## Credits
 
