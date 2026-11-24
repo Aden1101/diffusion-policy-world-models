@@ -6,3 +6,4 @@ __pycache__/
 *.zarr.zip
 *.mp4
 docs/
+logs/
