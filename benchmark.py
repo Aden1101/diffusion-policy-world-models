@@ -146,6 +146,8 @@ def main():
     n = args.num_episodes
     seeds = [args.start_seed + episode for episode in range(n)]
     envs, obs_deques = [], []
+    # states and actions of every episode, saved for the world model
+    traj_states, traj_actions = [], []
     for seed in seeds:
         env = PushTImageEnv() if args.obs == "image" else PushTEnv()
         env.seed(seed)
@@ -153,6 +155,9 @@ def main():
         envs.append(env)
         # keep a queue of the last obs_horizon observations
         obs_deques.append(collections.deque([obs] * OBS_HORIZON, maxlen=OBS_HORIZON))
+        # the 5-number state, also for the image environment
+        traj_states.append([PushTEnv._get_obs(env)])
+        traj_actions.append([])
     rewards = [[] for _ in range(n)]
     done = [False] * n
     success = [False] * n  # whether the episode is really successful
@@ -170,6 +175,8 @@ def main():
                     obs, reward, success[i], _, info = envs[i].step(action)
                     obs_deques[i].append(obs)
                     rewards[i].append(reward)
+                    traj_states[i].append(PushTEnv._get_obs(envs[i]))
+                    traj_actions[i].append(action)
                     if i == n - 1:
                         imgs.append(envs[i].render(mode="rgb_array"))
 
@@ -183,6 +190,20 @@ def main():
             pbar.set_postfix(active=len(active))
 
     imageio.mimsave(os.path.join(output_path, "video.mp4"), imgs, fps=10)
+
+    # same format as the demonstrations: action a[t] is sent from state s[t]
+    # the last state of an episode gets a copy of the previous action, never used
+    # by the world model since it does not lead to any state
+    states = np.concatenate([np.array(s) for s in traj_states])
+    actions = np.concatenate([np.array(a + a[-1:]) for a in traj_actions])
+    episode_ends = np.cumsum([len(s) for s in traj_states])
+    np.savez_compressed(
+        os.path.join(output_path, "trajectories.npz"),
+        states=states.astype(np.float32),
+        actions=actions.astype(np.float32),
+        episode_ends=episode_ends,
+        seeds=np.array(seeds),
+    )
 
     # latency of one decision for a single robot (batch of 1),
     # the first 2 runs are a warm-up and are not counted
