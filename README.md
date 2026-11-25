@@ -8,7 +8,7 @@ python train.py --obs state --epochs 100
 python eval.py --obs state --ckpt pusht_state.ckpt
 ```
 
-Use `--obs image` for the image-based policy.
+Use `--obs image` for the image-based policy. Without `--ckpt`, `eval.py` downloads the authors' 100-epoch checkpoint. It runs one episode, prints the maximum target coverage and writes `vis.mp4`.
 
 ### Flow matching
 
@@ -17,7 +17,7 @@ Use `--obs image` for the image-based policy.
 ```
 python train.py --obs state --method fm --epochs 100
 python benchmark.py --obs state --sampler FM --ckpt pusht_state_fm.ckpt --num-inference-steps 10
-``` Without `--ckpt`, `eval.py` downloads the authors' 100-epoch checkpoint. It runs one episode, prints the maximum target coverage and writes `vis.mp4`.
+```
 
 ## Credits
 
