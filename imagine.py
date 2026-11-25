@@ -11,6 +11,7 @@ from diffusers.schedulers.scheduling_ddim import DDIMScheduler
 from diffusers.schedulers.scheduling_ddpm import DDPMScheduler
 from tqdm.auto import tqdm
 
+from flow_matching import euler_sample
 from dataset import (
     ACTION_DIM,
     OBS_HORIZON,
@@ -72,14 +73,15 @@ def make_policy(ckpt, sampler, num_inference_steps, device):
     load_weights(nets, ckpt, device)
     nets.eval()
     stats = load_stats(download_dataset())
-    scheduler_cls = DDPMScheduler if sampler == "DDPM" else DDIMScheduler
-    scheduler = scheduler_cls(
-        num_train_timesteps=100,
-        beta_schedule="squaredcos_cap_v2",
-        clip_sample=True,
-        prediction_type="epsilon",
-    )
-    scheduler.set_timesteps(num_inference_steps)
+    if sampler != "FM":
+        scheduler_cls = DDPMScheduler if sampler == "DDPM" else DDIMScheduler
+        scheduler = scheduler_cls(
+            num_train_timesteps=100,
+            beta_schedule="squaredcos_cap_v2",
+            clip_sample=True,
+            prediction_type="epsilon",
+        )
+        scheduler.set_timesteps(num_inference_steps)
 
     @torch.no_grad()
     def predict_actions(obs):
@@ -88,10 +90,15 @@ def make_policy(ckpt, sampler, num_inference_steps, device):
         obs[..., 4] %= 2 * np.pi  # the policy was trained with angles in [0, 2pi)
         nobs = torch.from_numpy(normalize_data(obs, stats["obs"])).to(device)
         cond = obs_cond(nets, "state", {"obs": nobs})
-        naction = torch.randn((len(obs), PRED_HORIZON, ACTION_DIM), device=device)
-        for k in scheduler.timesteps:
-            noise_pred = nets["noise_pred_net"](naction, k, global_cond=cond)
-            naction = scheduler.step(noise_pred, k, naction).prev_sample
+        shape = (len(obs), PRED_HORIZON, ACTION_DIM)
+        if sampler == "FM":
+            # flow-matching checkpoint: Euler steps on the learned velocity
+            naction = euler_sample(nets["noise_pred_net"], cond, shape, num_inference_steps, device)
+        else:
+            naction = torch.randn(shape, device=device)
+            for k in scheduler.timesteps:
+                noise_pred = nets["noise_pred_net"](naction, k, global_cond=cond)
+                naction = scheduler.step(noise_pred, k, naction).prev_sample
         action = unnormalize_data(naction.cpu().numpy(), stats["action"])
         return action[:, OBS_HORIZON - 1:]
 
@@ -135,7 +142,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--ckpt", default="pusht_state_100ep.ckpt")
     parser.add_argument("--wm-ckpt", default="checkpoints/wm_mlp.ckpt")
-    parser.add_argument("--sampler", choices=["DDPM", "DDIM"], default="DDPM")
+    # FM needs a checkpoint trained with train.py --method fm
+    parser.add_argument("--sampler", choices=["DDPM", "DDIM", "FM"], default="DDPM")
     parser.add_argument("--num-inference-steps", type=int, default=100)
     # denoising steps of the world model, only used by the U-Net
     parser.add_argument("--wm-inference-steps", type=int, default=10)

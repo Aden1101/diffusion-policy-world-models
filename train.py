@@ -19,12 +19,16 @@ from dataset import (
     PushTStateDataset,
     download_dataset,
 )
+from flow_matching import fm_loss
 from policy import build_nets, get_device, obs_cond
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--obs", choices=["state", "image"], default="state")
+    # ddpm: the network predicts the noise (original Diffusion Policy)
+    # fm: the network predicts the flow-matching velocity (see flow_matching.py)
+    parser.add_argument("--method", choices=["ddpm", "fm"], default="ddpm")
     parser.add_argument("--epochs", type=int, default=100)
     parser.add_argument("--out", default=None)
     parser.add_argument("--seed", type=int, default=0)
@@ -38,7 +42,8 @@ def main():
     args = parser.parse_args()
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
-    out = args.out or f"pusht_{args.obs}.ckpt"
+    suffix = "_fm" if args.method == "fm" else ""
+    out = args.out or f"pusht_{args.obs}{suffix}.ckpt"
     if os.path.dirname(out):
         os.makedirs(os.path.dirname(out), exist_ok=True)
 
@@ -117,28 +122,31 @@ def main():
                     # the image encoder, if any, is trained end to end
                     cond = obs_cond(nets, args.obs, nobs)
 
-                    # sample noise to add to actions
-                    noise = torch.randn(naction.shape, device=device)
+                    if args.method == "fm":
+                        loss = fm_loss(nets["noise_pred_net"], naction, cond)
+                    else:
+                        # sample noise to add to actions
+                        noise = torch.randn(naction.shape, device=device)
 
-                    # sample a diffusion iteration for each data point
-                    timesteps = torch.randint(
-                        0,
-                        noise_scheduler.config.num_train_timesteps,
-                        (B,),
-                        device=device,
-                    ).long()
+                        # sample a diffusion iteration for each data point
+                        timesteps = torch.randint(
+                            0,
+                            noise_scheduler.config.num_train_timesteps,
+                            (B,),
+                            device=device,
+                        ).long()
 
-                    # forward diffusion process
-                    noisy_actions = noise_scheduler.add_noise(
-                        naction, noise, timesteps
-                    )
+                        # forward diffusion process
+                        noisy_actions = noise_scheduler.add_noise(
+                            naction, noise, timesteps
+                        )
 
-                    # predict the noise residual
-                    noise_pred = nets["noise_pred_net"](
-                        noisy_actions, timesteps, global_cond=cond
-                    )
+                        # predict the noise residual
+                        noise_pred = nets["noise_pred_net"](
+                            noisy_actions, timesteps, global_cond=cond
+                        )
 
-                    loss = nn.functional.mse_loss(noise_pred, noise)
+                        loss = nn.functional.mse_loss(noise_pred, noise)
 
                     loss.backward()
                     optimizer.step()

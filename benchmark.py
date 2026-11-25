@@ -12,6 +12,7 @@ from diffusers.schedulers.scheduling_ddpm import DDPMScheduler
 from tqdm.auto import tqdm
 import time
 
+from flow_matching import euler_sample
 from dataset import (
     ACTION_DIM,
     OBS_HORIZON,
@@ -59,7 +60,9 @@ def main():
     parser.add_argument("--obs", choices=["state", "image"], default="state")
     parser.add_argument("--ckpt", default=None)
     # seeds 0-200 are used for the demonstration dataset
-    parser.add_argument("--sampler", choices=["DDPM", "DDIM"], default="DDPM")
+    # FM needs a checkpoint trained with train.py --method fm;
+    # --num-inference-steps is then the number of Euler steps
+    parser.add_argument("--sampler", choices=["DDPM", "DDIM", "FM"], default="DDPM")
     parser.add_argument("--num-inference-steps", type=int, default=100)
     parser.add_argument("--action-horizon", type=int, default=8)
     parser.add_argument("--num-episodes", type=int, default=50)
@@ -72,6 +75,8 @@ def main():
     print(f"device: {device}")
 
     ckpt_path = args.ckpt
+    if args.sampler == "FM" and ckpt_path is None:
+        parser.error("--sampler FM needs --ckpt (a model trained with train.py --method fm)")
     if ckpt_path is None:
         ckpt_path, gdrive_id = PRETRAINED[args.obs]
         if not os.path.isfile(ckpt_path):
@@ -109,7 +114,8 @@ def main():
             clip_sample=True,
             prediction_type="epsilon",
         )
-    noise_scheduler.set_timesteps(num_inference_steps)
+    if args.sampler != "FM":
+        noise_scheduler.set_timesteps(num_inference_steps)
 
     def predict_actions(obs_deques):
         # one denoising for a batch of environments
@@ -120,18 +126,25 @@ def main():
         with torch.no_grad():
             cond = obs_cond(nets, args.obs, nobs)
 
-            # initialize action from Gaussian noise
-            naction = torch.randn((B, PRED_HORIZON, ACTION_DIM), device=device)
-
-            for k in noise_scheduler.timesteps:
-                noise_pred = nets["noise_pred_net"](
-                    sample=naction, timestep=k, global_cond=cond
+            if args.sampler == "FM":
+                # Euler integration of the velocity field, noise -> action
+                naction = euler_sample(
+                    nets["noise_pred_net"], cond, (B, PRED_HORIZON, ACTION_DIM),
+                    num_inference_steps, device,
                 )
+            else:
+                # initialize action from Gaussian noise
+                naction = torch.randn((B, PRED_HORIZON, ACTION_DIM), device=device)
 
-                # inverse diffusion step (remove noise)
-                naction = noise_scheduler.step(
-                    model_output=noise_pred, timestep=k, sample=naction
-                ).prev_sample
+                for k in noise_scheduler.timesteps:
+                    noise_pred = nets["noise_pred_net"](
+                        sample=naction, timestep=k, global_cond=cond
+                    )
+
+                    # inverse diffusion step (remove noise)
+                    naction = noise_scheduler.step(
+                        model_output=noise_pred, timestep=k, sample=naction
+                    ).prev_sample
 
         # (B, pred_horizon, action_dim)
         naction = naction.detach().to("cpu").numpy()
