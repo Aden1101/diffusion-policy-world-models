@@ -1,9 +1,11 @@
 import argparse
+import os
 import sys
 
 import numpy as np
 import torch
 import torch.nn as nn
+import zarr
 from diffusers.optimization import get_scheduler
 from diffusers.schedulers.scheduling_ddpm import DDPMScheduler
 from diffusers.training_utils import EMAModel
@@ -33,11 +35,17 @@ def main():
     # on macOS each worker gets its own copy of the dataset (2.8 GB of images),
     # so the data is loaded in the main process there by default
     parser.add_argument("--workers", type=int, default=None)
+    # also save the EMA weights every N epochs
+    parser.add_argument("--save-every", type=int, default=0)
+    # train on the first N demonstration episodes only (the official config uses 90)
+    parser.add_argument("--max-episodes", type=int, default=None)
     args = parser.parse_args()
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
     suffix = "_fm" if args.method == "fm" else ""
     out = args.out or f"pusht_{args.obs}{suffix}.ckpt"
+    if os.path.dirname(out):
+        os.makedirs(os.path.dirname(out), exist_ok=True)
 
     device = get_device()
     print(f"device: {device}")
@@ -56,6 +64,14 @@ def main():
         obs_horizon=OBS_HORIZON,
         action_horizon=ACTION_HORIZON,
     )
+    if args.max_episodes is not None:
+        # keep the windows of the first episodes only; the normalization stats
+        # stay those of the full dataset, so all variants share the same scaling
+        episode_ends = zarr.open(download_dataset(), "r")["meta"]["episode_ends"][:]
+        n_keep = min(args.max_episodes, len(episode_ends))
+        keep = np.where(dataset.indices[:, 0] < episode_ends[n_keep - 1])[0]
+        dataset = torch.utils.data.Subset(dataset, keep)
+        print(f"training on {n_keep}/{len(episode_ends)} episodes")
     dataloader = torch.utils.data.DataLoader(
         dataset,
         batch_size=batch_size,
@@ -143,6 +159,14 @@ def main():
                     epoch_loss.append(loss_cpu)
                     tepoch.set_postfix(loss=loss_cpu)
             tglobal.set_postfix(loss=np.mean(epoch_loss))
+
+            epoch = epoch_idx + 1
+            if args.save_every and epoch % args.save_every == 0:
+                # save the EMA weights, then put the training weights back
+                ema.store(nets.parameters())
+                ema.copy_to(nets.parameters())
+                torch.save(nets.state_dict(), out.removesuffix(".ckpt") + f"_ep{epoch:04d}.ckpt")
+                ema.restore(nets.parameters())
 
     ema.copy_to(nets.parameters())
     torch.save(nets.state_dict(), out)
