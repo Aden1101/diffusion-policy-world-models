@@ -240,7 +240,7 @@ def plot(scene, state, results, key, out, title):
 POSTER_LABELS = {"DDPM": "DDPM", "DDIM": "DDIM", "FM": "Flow matching"}
 
 
-def plot_poster(state, results, key, out, half=165):
+def plot_poster(state, results, key, out, half=200):
     """One row of square panels, cropped on the scene, for the poster."""
     import matplotlib
 
@@ -253,7 +253,7 @@ def plot_poster(state, results, key, out, half=165):
     env.reset()
     background = env.render(mode="rgb_array")
     colors = {-1: "#2b4c9b", 0: "#8a8a8a", 1: "#d9381e"}
-    cx, cy = (state[:2] + state[2:4]) / 2
+    cx, cy = CENTER  # the closed-loop paths loop around the goal
 
     n = len(results)
     fig, axes = plt.subplots(1, n, figsize=(2.0 * n, 2.0), squeeze=False)
