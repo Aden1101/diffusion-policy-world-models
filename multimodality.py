@@ -24,11 +24,12 @@ closed loop  M episodes played from the same scene with different noise. The
              other after that (with hysteresis).
 
 Outputs in <output-dir>/<scene>/: summary.csv, samples.npz, open_loop.png,
-closed_loop.png.
+closed_loop.png, and poster_open_loop / poster_closed_loop (.png, .pdf), one
+row of panels cropped on the scene, sized for the poster.
 
 Example:
     python multimodality.py --ddpm-ckpt pusht_state.ckpt --fm-ckpt fm_seed0.ckpt \\
-        --samplers DDPM:100 DDIM:10 DDIM:2 FM:10 FM:1
+        --samplers DDPM:100 DDIM:10 DDIM:1 FM:10 FM:1
 """
 
 import argparse
@@ -235,11 +236,53 @@ def plot(scene, state, results, key, out, title):
     plt.close(fig)
 
 
+POSTER_LABELS = {"DDPM": "DDPM", "DDIM": "DDIM", "FM": "Flow matching"}
+
+
+def plot_poster(state, results, key, out, half=165):
+    """One row of square panels, cropped on the scene, for the poster."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    plt.rcParams.update({"font.family": "serif", "font.serif": ["TeX Gyre Pagella", "Palatino", "DejaVu Serif"]})
+    env = PushTEnv(render_size=512, render_action=False)
+    env.reset_to_state = state
+    env.reset()
+    background = env.render(mode="rgb_array")
+    colors = {-1: "#2b4c9b", 0: "#8a8a8a", 1: "#d9381e"}
+    cx, cy = (state[:2] + state[2:4]) / 2
+
+    n = len(results)
+    fig, axes = plt.subplots(1, n, figsize=(2.0 * n, 2.0), squeeze=False)
+    for ax, (name, res) in zip(axes[0], results.items()):
+        kind, steps = name.split("-")
+        ax.imshow(background, extent=(0, 512, 512, 0))
+        for path, side in zip(res[key + "_paths"], res[key + "_sides"]):
+            ax.plot(path[:, 0], path[:, 1], color=colors[side], alpha=0.25, lw=0.8)
+        ax.set_xlim(cx - half, cx + half)
+        ax.set_ylim(cy + half, cy - half)
+        ax.set_xticks([])
+        ax.set_yticks([])
+        for spine in ax.spines.values():
+            spine.set_color("0.7")
+        unit = "step" if steps == "1" else "steps"
+        ax.set_title(f"{POSTER_LABELS[kind]}, {steps} {unit}", fontsize=10, pad=3)
+        s = res[key]
+        ax.text(0.5, -0.04, f"left {s['left']:.0%}   right {s['right']:.0%}   centre {s['center']:.0%}",
+                transform=ax.transAxes, ha="center", va="top", fontsize=8)
+    fig.tight_layout(pad=0.3, w_pad=0.6)
+    fig.savefig(out + ".png", dpi=300, bbox_inches="tight", pad_inches=0.02)
+    fig.savefig(out + ".pdf", bbox_inches="tight", pad_inches=0.02)
+    plt.close(fig)
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--ddpm-ckpt", default=None, help="DDPM checkpoint for DDPM and DDIM (default: authors' state checkpoint)")
     p.add_argument("--fm-ckpt", default=None, help="checkpoint trained with train.py --method fm")
-    p.add_argument("--samplers", nargs="+", default=["DDPM:100", "DDIM:10", "DDIM:2", "FM:10", "FM:1"],
+    p.add_argument("--samplers", nargs="+", default=["DDPM:100", "DDIM:10", "DDIM:1", "FM:10", "FM:1"],
                    help="KIND:STEPS with KIND in DDPM, DDIM, FM")
     p.add_argument("--scenes", nargs="+", default=list(SCENES), choices=list(SCENES))
     p.add_argument("--num-samples", type=int, default=256, help="open-loop samples per sampler")
@@ -336,7 +379,9 @@ def main():
         np.savez_compressed(os.path.join(out_dir, "samples.npz"), state=state, **arrays)
         plot(scene, state, results, "open", os.path.join(out_dir, "open_loop.png"),
              f"{args.num_samples} sampled action sequences from the same observation")
+        plot_poster(state, results, "open", os.path.join(out_dir, "poster_open_loop"))
         if args.num_episodes > 0:
+            plot_poster(state, results, "closed", os.path.join(out_dir, "poster_closed_loop"))
             plot(scene, state, results, "closed", os.path.join(out_dir, "closed_loop.png"),
                  f"agent path in {args.num_episodes} episodes from the same state")
 

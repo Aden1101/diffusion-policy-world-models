@@ -100,7 +100,7 @@ python imagine.py --ckpt pusht_state.ckpt --wm-ckpt checkpoints/wm_mlp.ckpt --nu
 ### Multimodality
 
 ```
-python multimodality.py --fm-ckpt fm_seed0.ckpt --samplers DDPM:100 DDIM:10 DDIM:2 FM:10 FM:1
+python multimodality.py --fm-ckpt fm_seed0.ckpt --samplers DDPM:100 DDIM:10 DDIM:1 FM:10 FM:1
 ```
 
 From mirror-symmetric scenes, where going around the T by the left or by the right is equally good, the script samples action sequences and plays episodes with each sampler, and counts how often each side is taken. `multimodality_colab.ipynb` runs it on Colab. Results go to `results_multimodality/`.
