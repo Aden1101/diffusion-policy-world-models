@@ -21,7 +21,8 @@ open loop    N action sequences sampled from the same observation. Each one is
 closed loop  M episodes played from the same scene with different noise. The
              side of an episode is the side of the agent when it first leaves
              the central band; a switch is a crossing from one side to the
-             other after that (with hysteresis).
+             other after that, within the first --commit-steps steps (later the agent
+             crosses the axis anyway while turning the T).
 
 Outputs in <output-dir>/<scene>/: summary.csv, samples.npz, open_loop.png,
 closed_loop.png, and poster_open_loop / poster_closed_loop (.png, .pdf), one
@@ -290,6 +291,9 @@ def main():
     p.add_argument("--max-steps", type=int, default=300)
     p.add_argument("--action-horizon", type=int, default=8)
     p.add_argument("--center-px", type=float, default=15.0, help="half-width of the central band (agent radius)")
+    p.add_argument("--commit-steps", type=int, default=48,
+                   help="steps at the start of an episode where side switches are counted; later the agent "
+                        "has to cross the axis anyway to turn the T")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--output-dir", default="results_multimodality")
     args = p.parse_args()
@@ -354,7 +358,7 @@ def main():
             if args.num_episodes > 0:
                 agent, scores, lengths = closed_loop(sampler, state, args.num_episodes,
                                                      args.max_steps, args.action_horizon)
-                firsts, switches = zip(*(first_side_and_switches(lateral(a), args.center_px) for a in agent))
+                firsts, switches = zip(*(first_side_and_switches(lateral(a)[: args.commit_steps], args.center_px) for a in agent))
                 res["closed_paths"] = agent
                 res["closed_sides"] = list(firsts)
                 res["closed_dev"] = np.array([lateral(a)[np.argmax(np.abs(lateral(a)))] for a in agent])
