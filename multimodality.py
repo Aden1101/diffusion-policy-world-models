@@ -19,8 +19,8 @@ open loop    N action sequences sampled from the same observation. Each one is
              classified by its largest lateral deviation: left, right, or
              centre when it stays within --center-px of the axis.
 closed loop  M episodes played from the same scene with different noise. The
-             side of an episode is the side of the agent when it first leaves
-             the central band; a switch is a crossing from one side to the
+             side of an episode is the side of its widest excursion from the
+             axis, i.e. the side the agent goes around the T; a switch is a crossing from one side to the
              other after that, within the first --commit-steps steps (later the agent
              crosses the axis anyway while turning the T).
 
@@ -360,9 +360,11 @@ def main():
                                                      args.max_steps, args.action_horizon)
                 firsts, switches = zip(*(first_side_and_switches(lateral(a)[: args.commit_steps], args.center_px) for a in agent))
                 res["closed_paths"] = agent
-                res["closed_sides"] = list(firsts)
+                # side of the widest excursion: the side the agent goes around the T
+                sides = [classify(lateral(a), args.center_px) for a in agent]
+                res["closed_sides"] = sides
                 res["closed_dev"] = np.array([lateral(a)[np.argmax(np.abs(lateral(a)))] for a in agent])
-                res["closed"] = mode_stats(firsts)
+                res["closed"] = mode_stats(sides)
                 row.update({f"closed_{k}": round(float(v), 3) for k, v in res["closed"].items()})
                 row.update({
                     "closed_switch_rate": round(float(np.mean(np.array(switches) > 0)), 3),
