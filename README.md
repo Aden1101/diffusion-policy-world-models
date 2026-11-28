@@ -97,6 +97,14 @@ python imagine.py --ckpt pusht_state.ckpt --wm-ckpt checkpoints/wm_mlp.ckpt --nu
 
 `--trajectories results_train/*/` adds policy rollouts to the training data. `imagine.py` writes to `results_imagined/`.
 
+### Multimodality
+
+```
+python multimodality.py --fm-ckpt fm_seed0.ckpt --samplers DDPM:100 DDIM:10 DDIM:2 FM:10 FM:1
+```
+
+From mirror-symmetric scenes, where going around the T by the left or by the right is equally good, the script samples action sequences and plays episodes with each sampler, and counts how often each side is taken. `multimodality_colab.ipynb` runs it on Colab. Results go to `results_multimodality/`.
+
 ## Files
 
 | File | Content |
@@ -107,6 +115,7 @@ python imagine.py --ckpt pusht_state.ckpt --wm-ckpt checkpoints/wm_mlp.ckpt --nu
 | `train.py`, `eval.py`, `benchmark.py` | policy training and evaluation |
 | `world_model*.py` | world models and their training |
 | `imagine.py` | evaluation inside a world model |
+| `multimodality.py` | left/right mode test for DDPM, DDIM and FM |
 
 ## Credits
 
