@@ -237,11 +237,17 @@ def plot(scene, state, results, key, out, title):
     plt.close(fig)
 
 
-POSTER_LABELS = {"DDPM": "DDPM", "DDIM": "DDIM", "FM": "Flow matching"}
+POSTER_LABELS = {"DDPM": "DDPM", "DDIM": "DDIM", "FM": "FM"}
+POSTER_SAMPLERS = ("DDPM-100", "DDIM-10", "FM-10", "FM-1")
 
 
-def plot_poster(state, results, key, out, half=200):
-    """One row of square panels, cropped on the scene, for the poster."""
+def plot_poster(state, results, key, out, half=200, names=POSTER_SAMPLERS, panel_in=2.5,
+                title_pt=18, label_pt=14):
+    """One row of square panels centred on the goal, sized for the poster.
+
+    At the poster's column width (about 26 cm, i.e. 4 panels of 2.5 in), the
+    fonts print at their nominal size. FM stands for flow matching.
+    """
     import matplotlib
 
     matplotlib.use("Agg")
@@ -255,13 +261,15 @@ def plot_poster(state, results, key, out, half=200):
     colors = {-1: "#2b4c9b", 0: "#8a8a8a", 1: "#d9381e"}
     cx, cy = CENTER  # the closed-loop paths loop around the goal
 
-    n = len(results)
-    fig, axes = plt.subplots(1, n, figsize=(2.0 * n, 2.0), squeeze=False)
-    for ax, (name, res) in zip(axes[0], results.items()):
+    names = [n for n in names if n in results] or list(results)
+    n = len(names)
+    fig, axes = plt.subplots(1, n, figsize=(panel_in * n, panel_in + 0.4), squeeze=False)
+    for ax, name in zip(axes[0], names):
+        res = results[name]
         kind, steps = name.split("-")
         ax.imshow(background, extent=(0, 512, 512, 0))
         for path, side in zip(res[key + "_paths"], res[key + "_sides"]):
-            ax.plot(path[:, 0], path[:, 1], color=colors[side], alpha=0.25, lw=0.8)
+            ax.plot(path[:, 0], path[:, 1], color=colors[side], alpha=0.25, lw=1.0)
         ax.set_xlim(cx - half, cx + half)
         ax.set_ylim(cy + half, cy - half)
         ax.set_xticks([])
@@ -269,14 +277,27 @@ def plot_poster(state, results, key, out, half=200):
         for spine in ax.spines.values():
             spine.set_color("0.7")
         unit = "step" if steps == "1" else "steps"
-        ax.set_title(f"{POSTER_LABELS[kind]}, {steps} {unit}", fontsize=10, pad=3)
+        ax.set_title(f"{POSTER_LABELS[kind]}, {steps} {unit}", fontsize=title_pt, pad=4)
         s = res[key]
-        ax.text(0.5, -0.04, f"left {s['left']:.0%}   right {s['right']:.0%}   centre {s['center']:.0%}",
-                transform=ax.transAxes, ha="center", va="top", fontsize=8)
-    fig.tight_layout(pad=0.3, w_pad=0.6)
+        ax.text(0.5, 0.03, f"left {s['left']:.0%} · right {s['right']:.0%}", transform=ax.transAxes,
+                ha="center", va="bottom", fontsize=label_pt,
+                bbox=dict(facecolor="white", edgecolor="none", alpha=0.85, pad=1.5))
+    fig.tight_layout(pad=0.2, w_pad=0.5)
     fig.savefig(out + ".png", dpi=300, bbox_inches="tight", pad_inches=0.02)
     fig.savefig(out + ".pdf", bbox_inches="tight", pad_inches=0.02)
     plt.close(fig)
+
+
+def load_results(path, center_px=15.0):
+    """Closed-loop results of one scene, rebuilt from its samples.npz."""
+    d = np.load(path)
+    names = [k[: -len("_closed_scores")] for k in d.files if k.endswith("_closed_scores")]
+    results = {}
+    for name in names:
+        agent = [d[f"{name}_closed_agent_{i}"] for i in range(len(d[f"{name}_closed_scores"]))]
+        sides = [classify(lateral(a), center_px) for a in agent]
+        results[name] = {"closed_paths": agent, "closed_sides": sides, "closed": mode_stats(sides)}
+    return d["state"], results
 
 
 def main():
