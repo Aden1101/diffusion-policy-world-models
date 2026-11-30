@@ -64,7 +64,7 @@ This episode, played from the same initial state in the simulator (left) and in 
 
 The demonstrations also bias the models in another way. Since almost all of them end with the T on the target, the models learn that the T tends to move toward it, and in the imagined episodes the T is drawn to the target even when the agent barely pushes it.
 
-Imagined episodes therefore reach a higher coverage than real ones. In this episode, the MLP trained on demonstrations reaches 0.96 after 120 steps while the simulator stays at 0.40, which is where the bias in the table above comes from.
+Imagined episodes therefore reach a higher coverage than real ones. In this episode, the MLP trained on demonstrations reaches 0.96 after 109 steps, when the simulator is still at 0.40, which is where the bias in the table above comes from.
 
 Adding 800 rollouts to the training data removes most of this error: after 8 predicted steps, the error on rollouts falls to about 3 px, the level that the first two models reach on held-out demonstrations.
 
@@ -84,7 +84,7 @@ python train.py --obs state --method fm --epochs 100     # flow matching
 python eval.py --obs state --ckpt pusht_state.ckpt       # one episode, writes vis.mp4
 ```
 
-`train_colab.ipynb` runs the flow-matching training on Colab.
+`notebooks/train_colab.ipynb` runs the flow-matching training on Colab.
 
 ### Benchmark
 
@@ -93,7 +93,7 @@ python benchmark.py --ckpt pusht_state.ckpt --sampler DDIM --num-inference-steps
     --num-episodes 50 --start-seed 100000
 ```
 
-The sampler is `DDPM`, `DDIM` or `FM`. Results go to `results/`.
+The sampler is `DDPM`, `DDIM` or `FM`. Results go to `results/sim/`.
 
 ### World models
 
@@ -103,7 +103,7 @@ python world_model_training.py --model unet --epochs 100
 python imagine.py --ckpt pusht_state.ckpt --wm-ckpt checkpoints/wm_mlp.ckpt --num-episodes 50
 ```
 
-`--trajectories results_train/*/` adds policy rollouts to the training data. `imagine.py` writes to `results_imagined/`.
+`--trajectories results/train/*/` adds policy rollouts to the training data. `imagine.py` writes to `results/imagined/`.
 
 ### Multimodality
 
@@ -111,19 +111,30 @@ python imagine.py --ckpt pusht_state.ckpt --wm-ckpt checkpoints/wm_mlp.ckpt --nu
 python multimodality.py --fm-ckpt fm_seed0.ckpt --samplers DDPM:100 DDIM:10 DDIM:1 FM:10 FM:1
 ```
 
-From mirror-symmetric scenes, where going around the T by the left or by the right is equally good, the script samples action sequences and plays episodes with each sampler, and counts how often each side is taken. `multimodality_colab.ipynb` runs it on Colab. Results go to `results_multimodality/`.
+From mirror-symmetric scenes, where going around the T by the left or by the right is equally good, the script samples action sequences and plays episodes with each sampler, and counts how often each side is taken. `notebooks/multimodality_colab.ipynb` runs it on Colab. Results go to `results/multimodality/`.
+
+### Analysis
+
+```
+python -m analysis.ranking_metrics      # pairs in order, bias, noise floor of the simulator
+python -m analysis.steps                # figures of this README, written to assets/
+python -m analysis.ranking
+python -m analysis.horizon_error
+python -m analysis.traversal_gif
+```
 
 ## Files
 
-| File | Content |
+| Path | Content |
 |---|---|
-| `pusht_env.py`, `dataset.py` | environment and demonstrations |
-| `model.py`, `vision.py`, `policy.py` | U-Net, image encoder, policy |
-| `flow_matching.py` | flow-matching loss and sampler |
 | `train.py`, `eval.py`, `benchmark.py` | policy training and evaluation |
-| `world_model*.py` | world models and their training |
-| `imagine.py` | evaluation inside a world model |
+| `world_model_training.py`, `imagine.py` | world model training and evaluation inside a world model |
 | `multimodality.py` | left/right mode test for DDPM, DDIM and FM |
+| `diffusion_policy/` | environment, demonstrations, U-Net, image encoder, flow matching |
+| `world_model/` | world models and their training data |
+| `analysis/` | metrics and figures |
+| `notebooks/` | Colab versions of the training and of the multimodality test |
+| `results/` | scores of every evaluation, in the simulator (`sim/`), in the world models (`imagined/`) and on the training seeds (`train/`) |
 
 ## Credits
 

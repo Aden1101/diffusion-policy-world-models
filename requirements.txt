@@ -14,3 +14,4 @@ gdown
 imageio
 imageio-ffmpeg
 tqdm
+matplotlib

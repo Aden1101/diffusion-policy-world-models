@@ -1,7 +1,7 @@
 """Redraw the poster figure of multimodality.py from a saved samples.npz.
 
-    python plot_multimodality_poster.py results_multimodality/flipped_stem
-    python plot_multimodality_poster.py results_multimodality/flipped_stem --samplers DDPM-100 FM-10
+    python -m analysis.plot_multimodality_poster results/multimodality/flipped_stem
+    python -m analysis.plot_multimodality_poster results/multimodality/flipped_stem --samplers DDPM-100 FM-10
 
 Writes poster_closed_loop.png and .pdf next to samples.npz, without running any policy.
 """

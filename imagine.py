@@ -11,8 +11,8 @@ from diffusers.schedulers.scheduling_ddim import DDIMScheduler
 from diffusers.schedulers.scheduling_ddpm import DDPMScheduler
 from tqdm.auto import tqdm
 
-from flow_matching import euler_sample
-from dataset import (
+from diffusion_policy.flow_matching import euler_sample
+from diffusion_policy.dataset import (
     ACTION_DIM,
     OBS_HORIZON,
     PRED_HORIZON,
@@ -21,10 +21,10 @@ from dataset import (
     normalize_data,
     unnormalize_data,
 )
-from policy import build_nets, get_device, load_weights, obs_cond
-from pusht_env import PushTEnv, pymunk_to_shapely
-from world_model import load_world_model, predict_states
-from world_model_dataset import N_FUTURE
+from diffusion_policy.policy import build_nets, get_device, load_weights, obs_cond
+from diffusion_policy.pusht_env import PushTEnv, pymunk_to_shapely
+from world_model.model import load_world_model, predict_states
+from world_model.dataset import N_FUTURE
 
 SUCCESS_COVERAGE = 0.95
 
@@ -151,7 +151,7 @@ def main():
     parser.add_argument("--num-episodes", type=int, default=50)
     parser.add_argument("--max-steps", type=int, default=300)
     parser.add_argument("--start-seed", type=int, default=100000)
-    parser.add_argument("--output-dir", default="results_imagined")
+    parser.add_argument("--output-dir", default="results/imagined")
     # put the same episode played in the real simulator next to the imagined one
     parser.add_argument("--compare-real", action="store_true")
     args = parser.parse_args()

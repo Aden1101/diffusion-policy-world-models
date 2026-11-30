@@ -45,7 +45,7 @@ from diffusers.schedulers.scheduling_ddim import DDIMScheduler
 from diffusers.schedulers.scheduling_ddpm import DDPMScheduler
 from tqdm.auto import tqdm
 
-from dataset import (
+from diffusion_policy.dataset import (
     ACTION_DIM,
     OBS_HORIZON,
     PRED_HORIZON,
@@ -54,9 +54,9 @@ from dataset import (
     normalize_data,
     unnormalize_data,
 )
-from flow_matching import euler_sample
-from policy import build_nets, get_device, load_weights, obs_cond
-from pusht_env import PushTEnv
+from diffusion_policy.flow_matching import euler_sample
+from diffusion_policy.policy import build_nets, get_device, load_weights, obs_cond
+from diffusion_policy.pusht_env import PushTEnv
 
 PRETRAINED_STATE = ("pusht_state_100ep.ckpt", "1mHDr_DEZSdiGo9yecL50BBQYzR8Fjhl_&confirm=t")
 
@@ -316,7 +316,7 @@ def main():
                    help="steps at the start of an episode where side switches are counted; later the agent "
                         "has to cross the axis anyway to turn the T")
     p.add_argument("--seed", type=int, default=0)
-    p.add_argument("--output-dir", default="results_multimodality")
+    p.add_argument("--output-dir", default="results/multimodality")
     args = p.parse_args()
 
     device = get_device()

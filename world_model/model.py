@@ -3,9 +3,9 @@ import torch
 import torch.nn as nn
 from diffusers.schedulers.scheduling_ddim import DDIMScheduler
 
-from dataset import normalize_data
-from model import ConditionalUnet1D
-from world_model_dataset import (
+from diffusion_policy.dataset import normalize_data
+from diffusion_policy.model import ConditionalUnet1D
+from world_model.dataset import (
     N_FUTURE,
     STATE_DIM,
     normalize_states,

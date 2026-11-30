@@ -9,7 +9,7 @@ import torch
 from diffusers.schedulers.scheduling_ddpm import DDPMScheduler
 from tqdm.auto import tqdm
 
-from dataset import (
+from diffusion_policy.dataset import (
     ACTION_DIM,
     ACTION_HORIZON,
     OBS_HORIZON,
@@ -19,8 +19,8 @@ from dataset import (
     normalize_data,
     unnormalize_data,
 )
-from policy import build_nets, get_device, load_weights, obs_cond
-from pusht_env import PushTEnv, PushTImageEnv
+from diffusion_policy.policy import build_nets, get_device, load_weights, obs_cond
+from diffusion_policy.pusht_env import PushTEnv, PushTImageEnv
 
 # checkpoints released by the authors, trained for 100 epochs
 PRETRAINED = {

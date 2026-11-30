@@ -11,7 +11,7 @@ from diffusers.schedulers.scheduling_ddpm import DDPMScheduler
 from diffusers.training_utils import EMAModel
 from tqdm.auto import tqdm
 
-from dataset import (
+from diffusion_policy.dataset import (
     ACTION_HORIZON,
     OBS_HORIZON,
     PRED_HORIZON,
@@ -19,8 +19,8 @@ from dataset import (
     PushTStateDataset,
     download_dataset,
 )
-from flow_matching import fm_loss
-from policy import build_nets, get_device, obs_cond
+from diffusion_policy.flow_matching import fm_loss
+from diffusion_policy.policy import build_nets, get_device, obs_cond
 
 
 def main():

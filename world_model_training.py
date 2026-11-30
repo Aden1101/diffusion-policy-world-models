@@ -9,9 +9,9 @@ from diffusers.schedulers.scheduling_ddpm import DDPMScheduler
 from diffusers.training_utils import EMAModel
 from tqdm.auto import tqdm
 
-from policy import get_device
-from world_model import build_nets
-from world_model_dataset import make_datasets
+from diffusion_policy.policy import get_device
+from world_model.model import build_nets
+from world_model.dataset import make_datasets
 
 
 def compute_loss(nets, model_type, noise_scheduler, batch, device, generator=None):

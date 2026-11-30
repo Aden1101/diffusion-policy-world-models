@@ -12,8 +12,8 @@ from diffusers.schedulers.scheduling_ddpm import DDPMScheduler
 from tqdm.auto import tqdm
 import time
 
-from flow_matching import euler_sample
-from dataset import (
+from diffusion_policy.flow_matching import euler_sample
+from diffusion_policy.dataset import (
     ACTION_DIM,
     OBS_HORIZON,
     PRED_HORIZON,
@@ -22,8 +22,8 @@ from dataset import (
     normalize_data,
     unnormalize_data,
 )
-from policy import build_nets, get_device, load_weights, obs_cond
-from pusht_env import PushTEnv, PushTImageEnv
+from diffusion_policy.policy import build_nets, get_device, load_weights, obs_cond
+from diffusion_policy.pusht_env import PushTEnv, PushTImageEnv
 
 # checkpoints released by the authors, trained for 100 epochs
 PRETRAINED = {
@@ -68,7 +68,7 @@ def main():
     parser.add_argument("--num-episodes", type=int, default=50)
     parser.add_argument("--max-steps", type=int, default=300)
     parser.add_argument("--start-seed", type=int, default=100000)
-    parser.add_argument("--output-dir", type=str, default="results")
+    parser.add_argument("--output-dir", type=str, default="results/sim")
     args = parser.parse_args()
 
     device = get_device()

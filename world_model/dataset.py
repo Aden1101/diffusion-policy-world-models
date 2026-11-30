@@ -4,7 +4,7 @@ import numpy as np
 import torch
 import zarr
 
-from dataset import (
+from diffusion_policy.dataset import (
     create_sample_indices,
     download_dataset,
     get_data_stats,

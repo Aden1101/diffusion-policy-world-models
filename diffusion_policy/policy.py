@@ -1,9 +1,9 @@
 import torch
 import torch.nn as nn
 
-from dataset import ACTION_DIM, AGENT_POS_DIM, OBS_DIM, OBS_HORIZON
-from model import ConditionalUnet1D
-from vision import VISION_FEATURE_DIM, get_resnet, replace_bn_with_gn
+from diffusion_policy.dataset import ACTION_DIM, AGENT_POS_DIM, OBS_DIM, OBS_HORIZON
+from diffusion_policy.model import ConditionalUnet1D
+from diffusion_policy.vision import VISION_FEATURE_DIM, get_resnet, replace_bn_with_gn
 
 
 def get_device():
