@@ -29,6 +29,14 @@ With the state-based policy, DDPM with 100 steps, 3 training seeds and 50 initia
 
 The figure shows the score against the number of sampling steps on 150 initial states, with shaded bands of one standard error. With a single step, flow matching keeps a score of 0.78 while DDIM falls to 0.13. With 10 steps, flow matching reaches 0.84, above DDPM with 100 steps (0.78).
 
+### Multimodality
+
+![Episodes of each sampler from a symmetric scene](assets/multimodality.png)
+
+In this scene, symmetric about the diagonal of the arena, going around the T by the left or by the right is equally good. Each sampler plays 50 episodes from it, and each trajectory is coloured by the side it takes, blue for the left and red for the right.
+
+No sampler sends the agent straight into the block, which is what a policy averaging the two ways would do. DDPM already favours the right side (68 %), and flow matching with 10 steps pushes this preference to 94 %, almost losing the left side. With a single step, flow matching stays close to DDPM (76 %).
+
 ### Ranking policies in a world model
 
 ![Rank of the 28 policies in the simulator and in each world model](assets/ranking.png)
